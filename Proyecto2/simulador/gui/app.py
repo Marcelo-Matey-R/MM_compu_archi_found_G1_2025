@@ -188,6 +188,11 @@ class App(tk.Tk):
         super().__init__()
         self.title("Simulador RISC-V - CE 1107")
         self.geometry("1360x900")
+        self.minsize(1000, 600)
+        try:
+            self.state("zoomed")              # Windows: abrir maximizada
+        except tk.TclError:                   # en Linux "zoomed" no existe
+            pass
         self.programa, self.activo, self.modo = "editor", False, "ritmo"
 
         # Barra superior: editor + controles
@@ -215,17 +220,12 @@ class App(tk.Tk):
         self.filtro.set("control")
         self.filtro.grid(row=5, column=1, sticky="w")
 
-        # Dos procesadores
-        cuerpo = ttk.Frame(self)
-        cuerpo.pack(fill="both", expand=True, padx=6)
-        self.lados = [Lado(self, cuerpo, "A", "Segmentado (stalls)"),
-                      Lado(self, cuerpo, "B", "Segmentado (forwarding)")]
-        for lado in self.lados:
-            lado.frame.pack(side="left", fill="both", expand=True, padx=3)
+        # Divisor arrastrable: arriba los procesadores, abajo metricas/historial.
+        panel = ttk.Panedwindow(self, orient="vertical")
+        panel.pack(fill="both", expand=True, padx=6, pady=(0, 4))
 
         # Metricas (dos columnas) e historial
-        inf = ttk.Frame(self)
-        inf.pack(fill="x", padx=6, pady=4)
+        inf = ttk.Frame(panel)
         self.metricas_t = ttk.Treeview(inf, columns=("m", "A", "B"), show="headings", height=7)
         for c, w in (("m", 110), ("A", 110), ("B", 110)):
             self.metricas_t.heading(c, text={"m": "Metrica"}.get(c, f"Procesador {c}"))
@@ -236,8 +236,19 @@ class App(tk.Tk):
         for c in cols:
             self.hist_t.heading(c, text=c)
             self.hist_t.column(c, width=70 if c != "procesador" else 150)
-        self.hist_t.pack(side="left", fill="x", expand=True, padx=8)
+        hist_sb = ttk.Scrollbar(inf, command=self.hist_t.yview)   # el historial guarda 20 filas
+        self.hist_t.configure(yscrollcommand=hist_sb.set)
+        hist_sb.pack(side="right", fill="y")
+        self.hist_t.pack(side="left", fill="x", expand=True, padx=(8, 0))
 
+        # Dos procesadores
+        cuerpo = ttk.Frame(panel)
+        panel.add(cuerpo, weight=1)
+        panel.add(inf, weight=0)
+        self.lados = [Lado(self, cuerpo, "A", "Segmentado (stalls)"),
+                      Lado(self, cuerpo, "B", "Segmentado (forwarding)")]
+        for lado in self.lados:
+            lado.frame.pack(side="left", fill="both", expand=True, padx=3)
         self.cargar()
 
     # carga
