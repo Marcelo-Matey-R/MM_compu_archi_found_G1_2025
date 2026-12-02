@@ -1,0 +1,587 @@
+\documentclass[11pt,letterpaper]{article}
+
+%  Paquetes
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla,es-nodecimaldot]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[hidelinks]{hyperref}
+
+\floatname{algorithm}{Algoritmo}
+\renewcommand{\algorithmicrequire}{\textbf{Entrada:}}
+\renewcommand{\algorithmicensure}{\textbf{Salida:}}
+
+%  Portada
+\title{
+    \large Instituto Tecnológico de Costa Rica\\
+    Escuela de Ingeniería en Computadores\\
+    CE 1107: Fundamentos de Arquitectura de Computadores\\[1.2em]
+    \Large\textbf{Propuesta de investigación}\\[0.4em]
+    \large Desempeño de cuatro microarquitecturas RISC-V sobre código generado por un
+    compilador: qué limita a cada una
+}
+\author{
+    % Completar con los nombres del grupo
+    Jorge Pablo Porras Alvarado \and Marcelo Matey Rodriguez \and Josue Adrian Perez Perez \\[0.8em]
+    Profesor: Luis Chavarría Zamora
+}
+\date{Diciembre de 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+En el Proyecto Grupal 2 se construyó un simulador con cuatro procesadores RISC-V: uniciclo,
+multiciclo, segmentado que resuelve los riesgos con \emph{stalls} y segmentado con unidad de
+adelantamiento (\emph{forwarding}). La teoría indica que un procesador segmentado se acerca a una
+instrucción por ciclo con un reloj más rápido, pero no dice cuánto se gana con el tipo de código
+que el profesor usará para validar el sistema: ensamblador generado por clang sin optimización.
+Esta investigación mide esa ganancia. Se compilaron seis programas en C con características
+distintas, se ejecutaron en los cuatro procesadores y se compararon los ciclos, el CPI y el tiempo
+de ejecución, con periodos de reloj calculados a partir de una misma tabla de retardos. El
+segmentado con adelantamiento fue el más rápido en todos los casos, entre 1.42 y 1.51 veces más
+rápido que el uniciclo, lejos del máximo teórico de 2.14. El segmentado con \emph{stalls} apenas
+superó al uniciclo e incluso fue más lento en un programa, y el multiciclo tardó más del doble que
+el uniciclo en todos. Los ciclos medidos coincidieron exactamente con modelos analíticos para cada
+procesador, lo que permitió atribuir cada ciclo perdido a su causa.
+\end{abstract}
+
+% =====================================================================
+\section{Identificación del problema}
+% =====================================================================
+
+El enunciado del proyecto pide simular cuatro procesadores, asignar a cada componente de hardware
+una latencia realista y mostrar al menos tres métricas de cada ejecución, con dos procesadores
+corriendo a la vez~\cite{enunciado}. Para validar el sistema, el profesor escribirá un programa
+en C, lo compilará en Compiler Explorer con clang para RV32GC y entregará solo el ensamblador
+generado~\cite{godbolt}.
+
+Los libros de texto describen bien cada diseño por separado~\cite{harris,patterson}. El uniciclo
+termina una instrucción por ciclo, pero el ciclo debe durar lo que tarda la instrucción más lenta.
+El multiciclo acorta el ciclo a costa de usar varios ciclos por instrucción. El segmentado busca
+ambas cosas a la vez, un ciclo corto y casi una instrucción por ciclo, pero pierde ciclos cada vez
+que una dependencia de datos o un salto obliga a detener o vaciar el pipeline. Qué tanto pesan esas
+pérdidas no se puede responder con una sola fórmula, por tres razones:
+
+\begin{itemize}
+    \item Depende del código. El compilador sin optimización guarda cada variable en la pila, de
+    modo que casi toda operación lee de memoria, calcula y vuelve a escribir. Eso crea dependencias
+    muy cercanas entre instrucciones, justo lo que más castiga a un pipeline.
+    \item Depende de la microarquitectura. La unidad de adelantamiento elimina la mayoría de los
+    \emph{stalls}, pero agrega multiplexores en la etapa de ejecución y alarga el ciclo. No es
+    evidente que la ganancia compense ese costo.
+    \item Depende de la tecnología. Los periodos salen de las latencias de los componentes, y el
+    componente más lento, la memoria, aparece de forma distinta en cada diseño.
+\end{itemize}
+
+El problema, entonces, es determinar cuánto más rápido es realmente cada procesador con el código
+que se usará en la validación y qué factor limita a cada uno. Responderlo permite explicar con
+datos las diferencias que muestra el simulador y justificar el diseño de cada procesador.
+
+\subsection*{Objetivo general}
+Cuantificar el tiempo de ejecución, los ciclos y el CPI de los cuatro procesadores del simulador
+sobre programas compilados con clang, e identificar qué causa la diferencia entre cada uno y su
+desempeño ideal.
+
+\subsection*{Objetivos específicos}
+\begin{enumerate}
+    \item Verificar que los cuatro procesadores producen el mismo estado final en cada programa.
+    \item Medir ciclos, instrucciones, CPI, periodo, tiempo, \emph{stalls} y vaciados
+    (\emph{flushes}) de cada procesador en programas con características distintas.
+    \item Construir un modelo analítico de los ciclos de cada procesador y validarlo contra las
+    mediciones.
+    \item Separar el costo de los riesgos de datos y de control en los procesadores segmentados.
+    \item Evaluar cómo cambian las conclusiones si cambia la latencia de la memoria.
+\end{enumerate}
+
+% =====================================================================
+\section{Diseño de la propuesta de investigación}
+% =====================================================================
+
+\subsection{Pregunta e hipótesis}
+
+\textbf{Pregunta:} ¿cuánto más rápido es cada procesador que el uniciclo al ejecutar código
+generado por clang sin optimización, y qué limita su desempeño?
+
+\textbf{Hipótesis:}
+\begin{enumerate}
+    \item[H1.] El segmentado con adelantamiento es el más rápido, pero queda lejos de la
+    aceleración ideal, porque los saltos tomados y las cargas seguidas de uso siguen costando
+    ciclos.
+    \item[H2.] El segmentado con \emph{stalls} apenas supera al uniciclo, porque el código sin
+    optimización tiene dependencias entre instrucciones consecutivas y cada una cuesta dos ciclos.
+    \item[H3.] El multiciclo es más lento que el uniciclo, porque su periodo se reduce a la mitad,
+    pero cada instrucción usa más de cuatro ciclos en promedio.
+    \item[H4.] El ciclo más largo de la versión con adelantamiento queda compensado con creces por
+    los \emph{stalls} que elimina.
+\end{enumerate}
+
+\subsection{Variables}
+
+\begin{table}[H]
+\centering
+\caption{Variables de la investigación.}
+\label{tab:variables}
+\begin{tabular}{p{3.2cm}p{11cm}}
+\toprule
+Tipo & Variables \\
+\midrule
+Independientes & Procesador (uniciclo, multiciclo, segmentado con \emph{stalls}, segmentado
+con adelantamiento); programa (seis programas, Tabla~\ref{tab:programas}); latencia de lectura de
+memoria $t_{mem}$ (de 100 a 400\,ps, solo en el análisis de sensibilidad). \\
+Dependientes & Ciclos $C$; instrucciones ejecutadas $N$; CPI; periodo $T_c$; tiempo de ejecución
+$T$; \emph{stalls} $S$; vaciados $F$; aceleración respecto al uniciclo. \\
+Controladas & Tabla de retardos de~\cite{harris} para todos los procesadores; mismo ensamblador
+para los cuatro; compilador clang 22.1.8 con las mismas opciones que usa Compiler Explorer por
+defecto (sin optimización y con información de depuración); 4\,KiB de memoria de datos; mismo
+analizador de ensamblador y misma semántica de instrucciones en los cuatro procesadores. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Programas bajo prueba}
+
+Se escribieron seis programas pequeños en C, cada uno pensado para cargar al procesador de una
+forma distinta (Tabla~\ref{tab:programas}). Ninguno usa bibliotecas externas, y todos dejan su
+resultado en el registro de retorno y en memoria, lo que permite comprobar que la ejecución fue
+correcta.
+
+\begin{table}[H]
+\centering
+\caption{Programas usados en la investigación.}
+\label{tab:programas}
+\begin{tabular}{p{2.5cm}p{8.2cm}r}
+\toprule
+Programa & Qué hace y qué se busca ejercitar & Resultado \\
+\midrule
+suma\_arreglo & Llena un arreglo de 10 enteros y lo suma con dos funciones. Llamadas y
+accesos a memoria. & 45 \\
+fibonacci & Calcula los primeros 25 términos de Fibonacci en un arreglo. Cadena de
+dependencias de datos. & 46\,368 \\
+factorial & Factorial de 10 recursivo. Llamadas anidadas, uso de la pila y multiplicación. &
+3\,628\,800 \\
+vocales & Cuenta las vocales de una cadena de 39 caracteres. Accesos por byte y saltos que
+dependen de los datos. & 16 \\
+matrices & Producto de dos matrices de $4\times4$. Tres ciclos anidados y multiplicaciones. &
+$-22$ \\
+burbuja & Ordena 16 enteros por el método de burbuja. Muchos saltos y accesos a memoria. & 15 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Metodología}
+
+La Figura~\ref{fig:flujo} resume el procedimiento.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[every node/.style={align=center, font=\small},
+    caja/.style={draw, thick, rounded corners=2pt, minimum height=1.1cm, minimum width=2.1cm},
+    flecha/.style={-{Stealth[length=2.5mm]}, thick},
+    node distance=0.55cm]
+    \node[caja] (c) {Programa\\en C};
+    \node[caja, right=of c] (cl) {clang\\RV32GC, -O0};
+    \node[caja, right=of cl] (p) {Analizador del\\simulador};
+    \node[caja, right=of p, fill=gray!15, minimum width=2.6cm] (cpu) {4 procesadores};
+    \node[caja, right=of cpu] (m) {Métricas\\y modelos};
+    \draw[flecha] (c) -- (cl);
+    \draw[flecha] (cl) -- node[above, font=\scriptsize]{.s} (p);
+    \draw[flecha] (p) -- (cpu);
+    \draw[flecha] (cpu) -- (m);
+    \node[below=0.45cm of cpu, font=\scriptsize] (eq) {mismo estado final\\y resultado esperado};
+    \draw[flecha, dashed] (cpu) -- (eq);
+\end{tikzpicture}
+\caption{Flujo de la investigación.}
+\label{fig:flujo}
+\end{figure}
+
+\paragraph{Paso 1: generación del código.} Cada programa se compila a ensamblador RISC-V con clang,
+sin optimización y con información de depuración, como hace Compiler Explorer cuando no se le
+indican opciones~\cite{godbolt}. clang es la interfaz para C del proyecto LLVM~\cite{llvm}. Se usa la arquitectura RV32GC, cuya semántica define
+la especificación de RISC-V~\cite{riscv}, y el simulador implementa las instrucciones enteras que
+aparecen en el código generado. El ensamblador resultante incluye directivas, secciones de depuración y pseudoinstrucciones, igual
+que el que entregará el profesor, así que también pone a prueba el analizador del simulador.
+
+\paragraph{Paso 2: equivalencia funcional.} Antes de comparar tiempos se comprueba que los cuatro
+procesadores terminan cada programa con los mismos 32 registros y la misma memoria, y que el valor
+de retorno coincide con el que da el mismo programa compilado y ejecutado de forma nativa. Si dos
+procesadores no hicieran lo mismo, comparar sus tiempos no tendría sentido.
+
+\paragraph{Paso 3: medición.} Cada programa se ejecuta ciclo por ciclo en cada procesador y se
+registran las métricas al terminar, junto con el tipo de riesgo detectado en cada ciclo. Además, el
+uniciclo se usa para contar la mezcla dinámica de instrucciones (cargas, almacenamientos,
+aritméticas, saltos tomados y no tomados). El Algoritmo~\ref{alg:medicion} resume el proceso.
+
+\begin{algorithm}[H]
+\caption{Medición de los cuatro procesadores}
+\label{alg:medicion}
+\begin{algorithmic}[1]
+\Require programas en ensamblador, valor esperado de cada programa
+\Ensure tabla de métricas por programa y procesador
+\For{cada programa $p$}
+    \State ensamblar $p$ con el analizador del simulador
+    \For{cada procesador $k$ de los cuatro}
+        \State reiniciar el estado (registros, memoria y PC)
+        \While{$k$ no haya terminado}
+            \State avanzar un ciclo y acumular los riesgos que reporte
+        \EndWhile
+        \State verificar que el valor de retorno sea el esperado
+        \State guardar ciclos, instrucciones, CPI, periodo, tiempo, \emph{stalls} y vaciados
+    \EndFor
+    \State verificar que los cuatro estados finales sean idénticos
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Paso 4: modelos analíticos.} Para poder explicar cada ciclo, y no solo medirlo, se
+escribió un modelo de los ciclos de cada procesador a partir de su diseño y se comparó con lo
+medido:
+
+\begin{itemize}
+    \item \textbf{Uniciclo:} una instrucción por ciclo, $C = N$.
+    \item \textbf{Multiciclo:} cada instrucción recorre los estados de la máquina de control, de
+    modo que $C = \sum_k n_k\,c_k$, donde $n_k$ es el número de instrucciones de la clase $k$ y
+    $c_k$ sus ciclos: 5 para cargas y \texttt{jalr}; 4 para almacenamientos, aritméticas,
+    \texttt{lui}, \texttt{auipc} y \texttt{jal}; y 3 para saltos condicionales y \texttt{ecall}.
+    \item \textbf{Segmentados:}
+    \begin{equation}
+        C = N + 4 + S + 2\,(F - 1),
+        \label{eq:pipe}
+    \end{equation}
+    donde 4 son los ciclos de llenado del pipeline, $S$ los ciclos de \emph{stall} y cada salto
+    tomado vacía dos instrucciones. Se resta un vaciado porque el último salto, el retorno de
+    \texttt{main}, termina el programa y no hay instrucciones que esperar después de él.
+\end{itemize}
+
+\paragraph{Paso 5: métricas.} El tiempo de ejecución y la aceleración respecto al uniciclo son
+\begin{equation}
+    T = C \cdot T_c, \qquad \text{aceleración}_k = \frac{T_{\text{uniciclo}}}{T_k}.
+    \label{eq:tiempo}
+\end{equation}
+La aceleración es la métrica principal, porque el CPI por sí solo no permite comparar procesadores
+con periodos distintos~\cite{patterson}.
+
+\paragraph{Paso 6: sensibilidad.} Como las latencias de~\cite{harris} son valores de referencia y
+no de una tecnología concreta, se repite el cálculo del tiempo con $t_{mem}$ entre 100 y 400\,ps,
+dejando fijos los demás retardos. Los ciclos no cambian, porque solo dependen del programa y del
+diseño, así que basta con recalcular los periodos.
+
+\subsection{Periodos de reloj}
+
+Los cuatro procesadores calculan su periodo con la misma tabla de retardos de~\cite{harris}
+($t_{pcq}=40$, $t_{setup}=50$, $t_{mux}=30$, $t_{AND\text{-}OR}=20$, $t_{ALU}=120$, $t_{dec}=25$,
+$t_{ext}=35$, $t_{mem}=200$, $t_{RFread}=100$ y $t_{RFsetup}=60$, todos en ps), cada uno según el
+camino crítico de su diseño:
+
+\begin{itemize}
+    \item \textbf{Uniciclo:} el camino de \texttt{lw}, que pasa por las dos memorias, la ALU y la
+    escritura del banco de registros. Leer registros y extender el inmediato ocurren en paralelo:
+    \begin{equation}
+    T_c = t_{pcq} + t_{mem} + \max(t_{RFread},\, t_{dec} + t_{ext} + t_{mux}) + t_{ALU} + t_{mem}
+    + t_{mux} + t_{RFsetup} = 750\ \text{ps}.
+    \end{equation}
+    \item \textbf{Multiciclo:} el estado más lento, el de decodificación, de 375\,ps.
+    \item \textbf{Segmentados:} la etapa más lenta. En la versión con adelantamiento la etapa de
+    ejecución tiene cuatro multiplexores antes de la ALU, mientras que en la versión con
+    \emph{stalls} tiene tres, porque no necesita los de adelantamiento:
+    \begin{equation}
+    T_c^{\,fw} = t_{pcq} + 4\,t_{mux} + t_{ALU} + t_{AND\text{-}OR} + t_{setup} = 350\ \text{ps},
+    \qquad T_c^{\,st} = 320\ \text{ps}.
+    \end{equation}
+\end{itemize}
+
+Con un CPI de 1, la aceleración máxima de un segmentado respecto al uniciclo sería
+$750/350 = 2.14$ con adelantamiento y $750/320 = 2.34$ sin él.
+
+\subsection{Herramientas}
+\begin{itemize}
+    \item Simulador propio del proyecto, escrito en Python 3.
+    \item clang 22.1.8 (incluido en Zig 0.17.1) para compilar C a RISC-V de 32 bits con las
+    extensiones G y C.
+    \item Un \emph{script} en Python que ejecuta el Algoritmo~\ref{alg:medicion} y guarda los
+    resultados en un archivo CSV.
+    \item Matplotlib para las gráficas.
+\end{itemize}
+
+% =====================================================================
+\section{Ejecución de la metodología}
+% =====================================================================
+
+\subsection{Equivalencia funcional}
+
+Los seis programas terminaron con el valor esperado en los cuatro procesadores, y en cada programa
+los cuatro estados finales (registros y memoria completa) fueron idénticos. La primera parte del
+objetivo queda cumplida: las diferencias que siguen se deben solo a cómo cada diseño organiza la
+ejecución.
+
+\subsection{Mezcla de instrucciones}
+
+La Tabla~\ref{tab:mezcla} muestra qué ejecuta cada programa. Destacan dos rasgos del código sin
+optimización: entre el 34\,\% y el 49\,\% de las instrucciones acceden a memoria, y la mayoría de
+los cambios de flujo son saltos incondicionales (\texttt{jal}), no condicionales.
+
+\begin{table}[H]
+\centering
+\caption{Mezcla dinámica de instrucciones. ``Aritméticas'' incluye los formatos R, I y U; entre
+paréntesis, los saltos condicionales tomados.}
+\label{tab:mezcla}
+\small
+\begin{tabular}{lrrrrrrr}
+\toprule
+Programa & $N$ & Cargas & Almac. & Aritméticas & Saltos cond. & \texttt{jal} & \texttt{jalr} \\
+\midrule
+suma\_arreglo & 356 & 110 & 52 & 105 & 22 (2) & 64 & 3 \\
+fibonacci & 437 & 119 & 51 & 172 & 24 (1) & 70 & 1 \\
+factorial & 229 & 61 & 52 & 74 & 10 (9) & 21 & 11 \\
+vocales & 2\,184 & 489 & 332 & 782 & 209 (37) & 332 & 40 \\
+matrices & 2\,943 & 733 & 260 & 1\,481 & 130 (26) & 338 & 1 \\
+burbuja & 3\,994 & 1\,170 & 354 & 1\,599 & 288 (81) & 582 & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Mediciones}
+
+La Tabla~\ref{tab:resultados} reúne los resultados. Los \emph{stalls} y vaciados solo existen en
+los procesadores segmentados.
+
+\begin{table}[H]
+\centering
+\caption{Resultados de la ejecución. El tiempo se calcula con la ecuación~\eqref{eq:tiempo}.}
+\label{tab:resultados}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrrrrr}
+\toprule
+Programa & Procesador & Ciclos & CPI & $T_c$ (ps) & Tiempo (ns) & \emph{Stalls} & Vaciados \\
+\midrule
+suma\_arreglo & Uniciclo & 356 & 1.000 & 750 & 267.0 & -- & -- \\
+ & Multiciclo & 1\,515 & 4.256 & 375 & 568.1 & -- & -- \\
+ & Segm. (\emph{stalls}) & 788 & 2.213 & 320 & 252.2 & 292 & 69 \\
+ & Segm. (adelant.) & 536 & 1.506 & 350 & 187.6 & 40 & 69 \\
+\midrule
+fibonacci & Uniciclo & 437 & 1.000 & 750 & 327.8 & -- & -- \\
+ & Multiciclo & 1\,844 & 4.220 & 375 & 691.5 & -- & -- \\
+ & Segm. (\emph{stalls}) & 967 & 2.213 & 320 & 309.4 & 384 & 72 \\
+ & Segm. (adelant.) & 629 & 1.439 & 350 & 220.2 & 46 & 72 \\
+\midrule
+factorial & Uniciclo & 229 & 1.000 & 750 & 171.8 & -- & -- \\
+ & Multiciclo & 978 & 4.271 & 375 & 366.8 & -- & -- \\
+ & Segm. (\emph{stalls}) & 433 & 1.891 & 320 & 138.6 & 120 & 41 \\
+ & Segm. (adelant.) & 331 & 1.445 & 350 & 115.9 & 18 & 41 \\
+\midrule
+vocales & Uniciclo & 2\,184 & 1.000 & 750 & 1\,638.0 & -- & -- \\
+ & Multiciclo & 9\,056 & 4.147 & 375 & 3\,396.0 & -- & -- \\
+ & Segm. (\emph{stalls}) & 4\,336 & 1.985 & 320 & 1\,387.5 & 1\,332 & 409 \\
+ & Segm. (adelant.) & 3\,164 & 1.449 & 350 & 1\,107.4 & 160 & 409 \\
+\midrule
+matrices & Uniciclo & 2\,943 & 1.000 & 750 & 2\,207.3 & -- & -- \\
+ & Multiciclo & 12\,376 & 4.205 & 375 & 4\,641.0 & -- & -- \\
+ & Segm. (\emph{stalls}) & 6\,713 & 2.281 & 320 & 2\,148.2 & 3\,038 & 365 \\
+ & Segm. (adelant.) & 4\,163 & 1.415 & 350 & 1\,457.1 & 488 & 365 \\
+\midrule
+burbuja & Uniciclo & 3\,994 & 1.000 & 750 & 2\,995.5 & -- & -- \\
+ & Multiciclo & 16\,859 & 4.221 & 375 & 6\,322.1 & -- & -- \\
+ & Segm. (\emph{stalls}) & 9\,474 & 2.372 & 320 & 3\,031.7 & 4\,150 & 664 \\
+ & Segm. (adelant.) & 6\,012 & 1.505 & 350 & 2\,104.2 & 688 & 664 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Validación de los modelos}
+
+Los modelos del paso 4 predijeron exactamente los ciclos medidos en los 18 casos con modelo no
+trivial (seis programas en el multiciclo y en los dos segmentados), sin ninguna diferencia. Por
+ejemplo, en burbuja el modelo del multiciclo da
+$5\cdot1170 + 4\cdot(354+917+489+193+582) + 5\cdot1 + 3\cdot288 = 16\,859$ ciclos, y la
+ecuación~\eqref{eq:pipe} da $3994 + 4 + 688 + 2\cdot663 = 6\,012$ ciclos para la versión con
+adelantamiento, igual que lo medido. Esto confirma que los procesadores se comportan como su
+diseño indica y permite usar los modelos para separar las causas en el análisis.
+
+% =====================================================================
+\section{Análisis de los datos}
+% =====================================================================
+
+\subsection{Visión general}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figuras/aceleracion.png}
+\caption{Aceleración de cada procesador respecto al uniciclo (mayor es mejor). La línea
+punteada marca el desempeño del uniciclo.}
+\label{fig:aceleracion}
+\end{figure}
+
+La Figura~\ref{fig:aceleracion} muestra un orden que se repite en los seis programas: el
+segmentado con adelantamiento es el más rápido (entre 1.42 y 1.51 veces el uniciclo), el
+segmentado con \emph{stalls} queda cerca del uniciclo (entre 0.99 y 1.24), y el multiciclo es
+siempre el más lento (entre 0.47 y 0.48).
+
+\subsection{Multiciclo: por qué es el más lento}
+
+El multiciclo usó en promedio entre 4.15 y 4.27 ciclos por instrucción. Su periodo es la mitad
+del uniciclo (375 contra 750\,ps), pero cada instrucción le toma más de cuatro ciclos, así que
+cada instrucción dura en promedio unos 1.58\,ns, contra 0.75\,ns en el uniciclo. Esto confirma la
+hipótesis H3. Para que el multiciclo alcanzara al uniciclo con este CPI, su periodo tendría que
+bajar de $750/4.2 \approx 179$\,ps, lo que es imposible, porque solo leer la memoria ya toma
+200\,ps. Su ventaja real es otra: reutiliza la misma ALU y la misma memoria en distintos pasos,
+lo que reduce el hardware necesario~\cite{harris}.
+
+\subsection{Segmentado con \emph{stalls}: el costo de las dependencias}
+
+Este procesador tuvo entre 0.52 y 1.04 ciclos de \emph{stall} por instrucción
+(Figura~\ref{fig:cpi}). La causa es el patrón del código sin optimización: una variable se carga
+de la pila, se opera y se vuelve a guardar, y cada instrucción depende de la anterior. Sin
+adelantamiento, cada dependencia con la instrucción inmediatamente anterior cuesta dos ciclos.
+Los programas con más accesos a memoria por iteración, matrices y burbuja, superaron un
+\emph{stall} por instrucción, y en burbuja el procesador terminó siendo un poco más lento que el
+uniciclo (0.99). Esto confirma la hipótesis H2: con este tipo de código, segmentar sin
+adelantamiento casi no aporta.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figuras/cpi_segmentados.png}
+\caption{Composición del CPI de los dos procesadores segmentados. Sobre cada barra, el CPI
+medido.}
+\label{fig:cpi}
+\end{figure}
+
+\subsection{Adelantamiento: compensa su ciclo más largo}
+
+La unidad de adelantamiento redujo los \emph{stalls} entre un 83\,\% y un 88\,\%. Los que quedan
+son cargas seguidas de uso, el único caso que el adelantamiento no resuelve sin esperar un
+ciclo~\cite{patterson}. A cambio, su periodo es un 9\,\% mayor (350 contra 320\,ps). El balance es
+claramente favorable: la versión con adelantamiento fue entre 1.20 y 1.47 veces más rápida que la
+versión con \emph{stalls}, lo que confirma la hipótesis H4. La ventaja fue menor en factorial y
+vocales, los programas con menos \emph{stalls} por instrucción, porque ahí había menos que
+eliminar.
+
+\subsection{El límite que queda: los saltos}
+
+Con el adelantamiento, los riesgos de control pasan a ser la mayor pérdida: los vaciados
+representan entre el 17.5\,\% y el 25.8\,\% de los ciclos, contra un 5\,\% a 12\,\% de los
+\emph{stalls}. Por eso ningún programa pasó de 1.51 de aceleración, frente al máximo de 2.14, lo
+que confirma la hipótesis H1.
+
+Un detalle del código sin optimización agrava este costo. clang termina muchos bloques con un salto
+incondicional, aunque el bloque siguiente empiece justo en la instrucción de después. Ese salto
+no cambia el flujo, pero el procesador lo trata como cualquier salto tomado y vacía el pipeline.
+Entre el 61\,\% y el 65\,\% de los saltos tomados fueron de este tipo en cinco de los seis
+programas (24\,\% en factorial), y le costaron al segmentado con adelantamiento entre el 6\,\% y
+el 16\,\% de sus ciclos. Un compilador con optimización eliminaría esos saltos, y un predictor de
+saltos reduciría el costo de los demás~\cite{smith}.
+
+\subsection{Sensibilidad a la latencia de la memoria}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{figuras/sensibilidad_memoria.png}
+\caption{Aceleración respecto al uniciclo según la latencia de la memoria, con los ciclos
+totales de los seis programas. La línea vertical marca el valor de la tabla de~\cite{harris}.}
+\label{fig:sensibilidad}
+\end{figure}
+
+La Figura~\ref{fig:sensibilidad} muestra que la conclusión sobre los segmentados depende de la
+tecnología. El periodo del uniciclo incluye dos lecturas de memoria, mientras que el de un
+segmentado incluye a lo sumo una, en la etapa más lenta. Con una memoria rápida (100\,ps), el
+segmentado con \emph{stalls} es más lento que el uniciclo (0.77) y el de adelantamiento apenas lo
+supera (1.07). Con una memoria de 300\,ps o más, la etapa de memoria pasa a fijar el periodo de los
+dos segmentados, ambos quedan con el mismo ciclo y la desventaja del adelantamiento desaparece. En
+cambio, el multiciclo se mantiene entre 0.44 y 0.48 en todo el rango, porque su periodo también
+depende de la memoria y se escala junto con el del uniciclo.
+
+\subsection{Relación con el proyecto}
+
+Estos resultados explican lo que muestra el simulador cuando se comparan dos procesadores lado a
+lado. Con el programa que se use en la defensa, lo esperable es que el segmentado con
+adelantamiento termine primero, el segmentado con \emph{stalls} quede cerca del uniciclo y el
+multiciclo tarde más del doble. Si el programa tiene muchas variables en la pila, como es habitual
+sin optimización, la diferencia entre los dos segmentados será grande.
+
+\subsection{Limitaciones}
+
+\begin{itemize}
+    \item Se usó solo código sin optimización, que es el caso de la validación del proyecto. Con
+    optimización el compilador usa más registros y menos accesos a la pila, lo que cambiaría la
+    proporción de \emph{stalls} y saltos.
+    \item Se usó clang 22.1.8, y Compiler Explorer usa la versión en desarrollo. Como referencia,
+    el programa suma\_arreglo compilado en Compiler Explorer ejecutó 358 instrucciones, contra 356
+    con la versión local, una diferencia del 0.6\,\%.
+    \item Las latencias son las de un libro de texto, no las de una tecnología concreta. El
+    análisis de sensibilidad muestra cuánto dependen de esto las conclusiones.
+    \item El modelo supone memorias ideales de un ciclo, sin cachés, y procesadores sin predicción
+    de saltos.
+    \item Los programas son pequeños. Representan bien los patrones del código sin optimización,
+    pero no un programa real completo.
+\end{itemize}
+
+% =====================================================================
+\section{Conclusiones}
+% =====================================================================
+
+\begin{enumerate}
+    \item Con código generado por clang sin optimización, el segmentado con adelantamiento fue el
+    procesador más rápido en los seis programas, entre 1.42 y 1.51 veces más rápido que el
+    uniciclo. Es una mejora real, pero equivale a alrededor de dos tercios de la aceleración
+    máxima de 2.14.
+    \item El segmentado sin adelantamiento casi no mejora al uniciclo con este código (entre 0.99
+    y 1.24), porque el compilador genera dependencias entre instrucciones consecutivas y cada una
+    cuesta dos ciclos. La unidad de adelantamiento elimina entre el 83\,\% y el 88\,\% de esos
+    \emph{stalls} y compensa con creces su ciclo un 9\,\% más largo.
+    \item El multiciclo fue el más lento en todos los casos, con alrededor de 0.48 veces la
+    velocidad del uniciclo. Con estas latencias, su CPI de más de cuatro pesa más que la reducción
+    a la mitad de su periodo, y ninguna latencia de memoria realista lo cambia.
+    \item Una vez resueltos los riesgos de datos, los saltos son el límite principal: cuestan
+    entre el 17\,\% y el 26\,\% de los ciclos, y buena parte se debe a saltos redundantes que el
+    compilador genera sin optimización.
+    \item Los ciclos de los cuatro procesadores siguen exactamente modelos analíticos sencillos.
+    Esto valida la implementación del simulador y permite predecir su desempeño con solo conocer
+    la mezcla de instrucciones de un programa.
+\end{enumerate}
+
+% =====================================================================
+\begin{thebibliography}{9}
+
+\bibitem{enunciado}
+L.~Chavarría Zamora, \emph{Proyecto Grupal 2: Simulación de procesadores básicos}, CE 1107
+Fundamentos de Arquitectura de Computadores, Instituto Tecnológico de Costa Rica, 2026.
+
+\bibitem{harris}
+S.~L. Harris y D.~Harris, \emph{Digital Design and Computer Architecture, RISC-V Edition}.
+Cambridge, MA, EE.~UU.: Morgan Kaufmann, 2021.
+
+\bibitem{patterson}
+D.~A. Patterson y J.~L. Hennessy, \emph{Computer Organization and Design RISC-V Edition: The
+Hardware Software Interface}, 2.ª ed. Cambridge, MA, EE.~UU.: Morgan Kaufmann, 2020.
+
+\bibitem{riscv}
+A.~Waterman y K.~Asanović, Eds., \emph{The RISC-V Instruction Set Manual, Volume I: Unprivileged
+ISA}, versión 20191213. RISC-V Foundation, dic. 2019.
+
+\bibitem{llvm}
+C.~Lattner y V.~Adve, ``LLVM: A Compilation Framework for Lifelong Program Analysis \&
+Transformation,'' en \emph{Proc. International Symposium on Code Generation and Optimization
+(CGO'04)}, Palo Alto, CA, EE.~UU., mar. 2004.
+
+\bibitem{smith}
+J.~E. Smith, ``A Study of Branch Prediction Strategies,'' en \emph{Proc. 8th Annual Symposium on
+Computer Architecture}, Minneapolis, MN, EE.~UU., 1981, pp.~135--148.
+
+\bibitem{godbolt}
+M.~Godbolt, ``Compiler Explorer.'' [En línea]. Disponible: \url{https://godbolt.org}
+
+\end{thebibliography}
+
+\end{document}
