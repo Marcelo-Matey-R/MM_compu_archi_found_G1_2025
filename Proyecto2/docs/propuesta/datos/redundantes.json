@@ -1,0 +1,32 @@
+{
+ "burbuja": {
+  "estaticos": 11,
+  "dinamicos": 431,
+  "instr_estaticas": 94
+ },
+ "factorial": {
+  "estaticos": 2,
+  "dinamicos": 10,
+  "instr_estaticas": 40
+ },
+ "fibonacci": {
+  "estaticos": 3,
+  "dinamicos": 47,
+  "instr_estaticas": 38
+ },
+ "matrices": {
+  "estaticos": 15,
+  "dinamicos": 234,
+  "instr_estaticas": 123
+ },
+ "suma_arreglo": {
+  "estaticos": 6,
+  "dinamicos": 42,
+  "instr_estaticas": 71
+ },
+ "vocales": {
+  "estaticos": 10,
+  "dinamicos": 254,
+  "instr_estaticas": 80
+ }
+}

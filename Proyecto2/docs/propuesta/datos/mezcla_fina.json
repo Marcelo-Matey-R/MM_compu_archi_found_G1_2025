@@ -1,0 +1,68 @@
+{
+ "burbuja": {
+  "I": 917,
+  "store": 354,
+  "jal": 582,
+  "load": 1170,
+  "branch": 288,
+  "R": 489,
+  "U": 193,
+  "branch_tomado": 81,
+  "jalr": 1
+ },
+ "factorial": {
+  "I": 64,
+  "store": 52,
+  "jal": 21,
+  "load": 61,
+  "branch": 10,
+  "branch_tomado": 9,
+  "jalr": 11,
+  "R": 9,
+  "U": 1
+ },
+ "fibonacci": {
+  "I": 101,
+  "store": 51,
+  "U": 25,
+  "jal": 70,
+  "load": 119,
+  "branch": 24,
+  "R": 46,
+  "branch_tomado": 1,
+  "jalr": 1
+ },
+ "matrices": {
+  "I": 792,
+  "store": 260,
+  "jal": 338,
+  "load": 733,
+  "branch": 130,
+  "R": 512,
+  "U": 177,
+  "branch_tomado": 26,
+  "jalr": 1
+ },
+ "suma_arreglo": {
+  "I": 74,
+  "store": 52,
+  "U": 1,
+  "jal": 64,
+  "load": 110,
+  "branch": 22,
+  "R": 30,
+  "branch_tomado": 2,
+  "jalr": 3
+ },
+ "vocales": {
+  "I": 606,
+  "store": 332,
+  "U": 97,
+  "jal": 332,
+  "load": 489,
+  "R": 79,
+  "branch": 209,
+  "branch_tomado": 37,
+  "jalr": 40
+ }
+}
