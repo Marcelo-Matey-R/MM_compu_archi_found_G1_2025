@@ -1,0 +1,25 @@
+programa,procesador,ciclos,instrucciones,CPI,periodo_ps,tiempo_ps,ciclos_con_riesgo_datos,ciclos_load_use,ciclos_control,ciclos_forwarding,a0,stalls,flushes
+burbuja,Uniciclo,3994,3994,1.0,750,2995500,0,0,0,0,15,,
+burbuja,Multiciclo,16859,3994,4.221,375,6322125,0,0,0,0,15,,
+burbuja,Segmentado (stalls),9474,3994,2.372,320,3031680,4150,0,664,0,15,4150,664
+burbuja,Segmentado (forwarding),6012,3994,1.505,350,2104200,0,688,664,2196,15,688,664
+factorial,Uniciclo,229,229,1.0,750,171750,0,0,0,0,3628800,,
+factorial,Multiciclo,978,229,4.271,375,366750,0,0,0,0,3628800,,
+factorial,Segmentado (stalls),433,229,1.891,320,138560,120,0,41,0,3628800,120,41
+factorial,Segmentado (forwarding),331,229,1.445,350,115850,0,18,41,82,3628800,18,41
+fibonacci,Uniciclo,437,437,1.0,750,327750,0,0,0,0,46368,,
+fibonacci,Multiciclo,1844,437,4.22,375,691500,0,0,0,0,46368,,
+fibonacci,Segmentado (stalls),967,437,2.213,320,309440,384,0,72,0,46368,384,72
+fibonacci,Segmentado (forwarding),629,437,1.439,350,220150,0,46,72,216,46368,46,72
+matrices,Uniciclo,2943,2943,1.0,750,2207250,0,0,0,0,-22,,
+matrices,Multiciclo,12376,2943,4.205,375,4641000,0,0,0,0,-22,,
+matrices,Segmentado (stalls),6713,2943,2.281,320,2148160,3038,0,365,0,-22,3038,365
+matrices,Segmentado (forwarding),4163,2943,1.415,350,1457050,0,488,365,1536,-22,488,365
+suma_arreglo,Uniciclo,356,356,1.0,750,267000,0,0,0,0,45,,
+suma_arreglo,Multiciclo,1515,356,4.256,375,568125,0,0,0,0,45,,
+suma_arreglo,Segmentado (stalls),788,356,2.213,320,252160,292,0,69,0,45,292,69
+suma_arreglo,Segmentado (forwarding),536,356,1.506,350,187600,0,40,69,155,45,40,69
+vocales,Uniciclo,2184,2184,1.0,750,1638000,0,0,0,0,16,,
+vocales,Multiciclo,9056,2184,4.147,375,3396000,0,0,0,0,16,,
+vocales,Segmentado (stalls),4336,2184,1.985,320,1387520,1332,0,409,0,16,1332,409
+vocales,Segmentado (forwarding),3164,2184,1.449,350,1107400,0,160,409,941,16,160,409

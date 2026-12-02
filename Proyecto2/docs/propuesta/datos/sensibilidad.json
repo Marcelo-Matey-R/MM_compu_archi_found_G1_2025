@@ -1,0 +1,76 @@
+{
+ "ciclos_totales": {
+  "Uniciclo": 10143,
+  "Multiciclo": 42628,
+  "Segmentado (stalls)": 22711,
+  "Segmentado (forwarding)": 14835
+ },
+ "barrido": [
+  {
+   "T_MEM": 100,
+   "periodo Uniciclo": 550,
+   "periodo Multiciclo": 295,
+   "periodo Segmentado (stalls)": 320,
+   "periodo Segmentado (forwarding)": 350,
+   "aceleracion Uniciclo": 1.0,
+   "aceleracion Multiciclo": 0.444,
+   "aceleracion Segmentado (stalls)": 0.768,
+   "aceleracion Segmentado (forwarding)": 1.074
+  },
+  {
+   "T_MEM": 150,
+   "periodo Uniciclo": 650,
+   "periodo Multiciclo": 325,
+   "periodo Segmentado (stalls)": 320,
+   "periodo Segmentado (forwarding)": 350,
+   "aceleracion Uniciclo": 1.0,
+   "aceleracion Multiciclo": 0.476,
+   "aceleracion Segmentado (stalls)": 0.907,
+   "aceleracion Segmentado (forwarding)": 1.27
+  },
+  {
+   "T_MEM": 200,
+   "periodo Uniciclo": 750,
+   "periodo Multiciclo": 375,
+   "periodo Segmentado (stalls)": 320,
+   "periodo Segmentado (forwarding)": 350,
+   "aceleracion Uniciclo": 1.0,
+   "aceleracion Multiciclo": 0.476,
+   "aceleracion Segmentado (stalls)": 1.047,
+   "aceleracion Segmentado (forwarding)": 1.465
+  },
+  {
+   "T_MEM": 250,
+   "periodo Uniciclo": 850,
+   "periodo Multiciclo": 425,
+   "periodo Segmentado (stalls)": 340,
+   "periodo Segmentado (forwarding)": 350,
+   "aceleracion Uniciclo": 1.0,
+   "aceleracion Multiciclo": 0.476,
+   "aceleracion Segmentado (stalls)": 1.117,
+   "aceleracion Segmentado (forwarding)": 1.66
+  },
+  {
+   "T_MEM": 300,
+   "periodo Uniciclo": 950,
+   "periodo Multiciclo": 475,
+   "periodo Segmentado (stalls)": 390,
+   "periodo Segmentado (forwarding)": 390,
+   "aceleracion Uniciclo": 1.0,
+   "aceleracion Multiciclo": 0.476,
+   "aceleracion Segmentado (stalls)": 1.088,
+   "aceleracion Segmentado (forwarding)": 1.665
+  },
+  {
+   "T_MEM": 400,
+   "periodo Uniciclo": 1150,
+   "periodo Multiciclo": 575,
+   "periodo Segmentado (stalls)": 490,
+   "periodo Segmentado (forwarding)": 490,
+   "aceleracion Uniciclo": 1.0,
+   "aceleracion Multiciclo": 0.476,
+   "aceleracion Segmentado (stalls)": 1.048,
+   "aceleracion Segmentado (forwarding)": 1.605
+  }
+ ]
+}
